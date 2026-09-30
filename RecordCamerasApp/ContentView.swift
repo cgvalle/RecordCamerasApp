@@ -90,6 +90,12 @@ struct CameraRow: View {
                         Text(status)
                             .font(.caption2)
                             .foregroundColor(.orange)
+                    } else if let mic = camera.mic {
+                        Label(mic.localizedName, systemImage: "mic.fill")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .help("Sound is recorded from this camera's microphone")
                     } else {
                         Text(camera.id)
                             .font(.caption2)
@@ -168,7 +174,8 @@ struct PreviewGrid: View {
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(manager.selected) { cam in
                     if let recorder = manager.recorders[cam.id] {
-                        PreviewCard(camera: cam, recorder: recorder)
+                        PreviewCard(camera: cam, recorder: recorder,
+                                    canRotate: !manager.isRecording) { manager.rotate(cam) }
                     }
                 }
             }
@@ -180,11 +187,20 @@ struct PreviewGrid: View {
 struct PreviewCard: View {
     let camera: CameraDevice
     @ObservedObject var recorder: CameraRecorder
+    let canRotate: Bool
+    let rotate: () -> Void
+
+    private var isPortrait: Bool { recorder.rotation % 180 != 0 }
+
+    private var micHelp: String {
+        if recorder.hasAudio { return "Recording sound from \(camera.mic?.localizedName ?? "camera microphone")" }
+        return recorder.audioNote ?? "This camera has no microphone — video only"
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            CameraPreviewView(recorder: recorder)
-                .aspectRatio(16 / 9, contentMode: .fit)
+            CameraPreviewView(recorder: recorder, rotation: recorder.rotation)
+                .aspectRatio(isPortrait ? 9 / 16 : 16 / 9, contentMode: .fit)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(
@@ -203,11 +219,38 @@ struct PreviewCard: View {
                     .font(.caption)
                     .foregroundColor(.white)
                     .lineLimit(1)
+                Image(systemName: recorder.hasAudio ? "mic.fill" : "mic.slash")
+                    .font(.caption)
+                    .foregroundColor(recorder.hasAudio ? .white : .white.opacity(0.5))
+                    .help(micHelp)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(.ultraThinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 6))
+            .padding(8)
+
+            // Rotate button
+            VStack {
+                HStack {
+                    Button(action: rotate) {
+                        Label(recorder.rotation == 0 ? "Rotate" : "\(recorder.rotation)°",
+                              systemImage: "rotate.right")
+                            .font(.caption)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canRotate)
+                    .opacity(canRotate ? 1 : 0.5)
+                    .help("Rotate this camera's video 90° clockwise")
+                    Spacer()
+                }
+                Spacer()
+            }
             .padding(8)
 
             // Error badge

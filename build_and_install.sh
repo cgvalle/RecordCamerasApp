@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -e
 
-PROJECT="/Users/carlos/Documents/proyectos/pose2sim/RecordCamerasApp/RecordCameras.xcodeproj"
+PROJECT="${0:A:h}/RecordCameras.xcodeproj"
 XCODEBUILD="/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild"
 APP_NAME="RecordCameras.app"
 DEST="/Applications/$APP_NAME"
