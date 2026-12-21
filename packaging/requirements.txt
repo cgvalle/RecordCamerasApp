@@ -1,0 +1,7 @@
+# Exact versions for the standalone build (packaging/RecordCameras.spec), so CI builds are reproducible.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+PySide6-Essentials==6.11.3
+PySide6-Addons==6.11.3  # Qt Multimedia
+imageio-ffmpeg==0.8.2   # includes the ffmpeg binary
+comtypes==1.5.0; sys_platform == "win32"

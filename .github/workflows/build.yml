@@ -1,0 +1,196 @@
+# Builds RecordCameras as a standalone app for macOS (the Swift app, universal), Windows and Linux
+# (the Python app, with Python, Qt and ffmpeg bundled), smoke-tests each build, and uploads the packages.
+# A release is published when either
+#   - a tag like v1.0.0 is pushed, or
+#   - a commit whose message (first line) is a version like v1.0.0 is pushed to main;
+#     the release job then creates that tag on the commit.
+# Other pushes to main do nothing. Running the workflow by hand builds without releasing.
+name: Build app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Decide version
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      version: ${{ steps.decide.outputs.version }}
+      release: ${{ steps.decide.outputs.release }}
+    steps:
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "Manual run: build only, no release."
+            { echo build=true; echo version=0.0.0; echo release=false; } >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "Tag push: releasing $GITHUB_REF_NAME."
+            { echo build=true; echo "version=$GITHUB_REF_NAME"; echo release=true; } >> "$GITHUB_OUTPUT"
+          else
+            first_line=$(printf '%s\n' "$COMMIT_MESSAGE" | head -n 1 | tr -d '[:space:]')
+            if [[ "$first_line" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$first_line" >/dev/null 2>&1; then
+                echo "::error::Tag $first_line already exists. Use a new version number."
+                exit 1
+              fi
+              echo "Version commit: releasing $first_line."
+              { echo build=true; echo "version=$first_line"; echo release=true; } >> "$GITHUB_OUTPUT"
+            else
+              echo "Commit message is not a version (vX.Y.Z): nothing to build."
+              echo build=false >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS universal
+            os: macos-26
+            package: RecordCameras-macos-universal.dmg
+          - name: Windows x64
+            os: windows-latest
+            package: RecordCameras-windows-x64.zip
+          - name: Linux x64
+            os: ubuntu-22.04  # oldest supported glibc, so the build runs on more distributions
+            package: RecordCameras-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # ---- macOS: the Swift app ----
+
+      - name: Build (Xcode)
+        if: runner.os == 'macOS'
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # No Apple developer certificate: signed ad hoc ("-"), which Apple Silicon needs to run it at all
+          xcodebuild -project RecordCameras.xcodeproj -scheme RecordCameras -configuration Release \
+            -derivedDataPath build -destination "generic/platform=macOS" \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            MARKETING_VERSION="${APP_VERSION#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            build
+          mkdir -p dist
+          ditto build/Build/Products/Release/RecordCameras.app dist/RecordCameras.app
+
+      - name: Smoke test the built app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          app=dist/RecordCameras.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo "$app/Contents/MacOS/RecordCameras" -verify_arch arm64 x86_64
+          test -f "$app/Contents/Resources/AppIcon.icns"
+          "$app/Contents/MacOS/RecordCameras" &
+          pid=$!
+          sleep 10
+          kill -0 $pid || { echo "::error::The app quit within 10 s of launch."; exit 1; }
+          kill $pid
+
+      # ---- Windows and Linux: the Python app ----
+
+      - uses: actions/setup-python@v7
+        if: runner.os != 'macOS'
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: packaging/requirements.txt
+
+      - name: Install build tools
+        if: runner.os != 'macOS'
+        run: python -m pip install -r packaging/requirements.txt
+
+      # PyInstaller bundles these, so users don't have to install them
+      - name: Install Qt runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libpulse0 libxrandr2 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xkb1
+
+      - name: Build (PyInstaller)
+        if: runner.os != 'macOS'
+        run: pyinstaller --noconfirm --clean packaging/RecordCameras.spec
+
+      - name: Smoke test the built app
+        if: runner.os != 'macOS'
+        timeout-minutes: 5
+        run: |
+          app=dist/RecordCameras/RecordCameras
+          if [ "$RUNNER_OS" = Windows ]; then app=$app.exe; fi
+          status=0
+          "$app" --self-test self-test.txt || status=$?
+          cat self-test.txt || echo "The app wrote no report."
+          exit $status
+
+      - name: Package
+        run: |
+          case "$RUNNER_OS" in
+            macOS)
+              mkdir dmg
+              ditto dist/RecordCameras.app dmg/RecordCameras.app
+              ln -s /Applications dmg/Applications
+              # hdiutil sometimes fails with "Resource busy" on CI runners
+              for i in 1 2 3; do
+                hdiutil create -volname RecordCameras -srcfolder dmg -format UDZO "$PACKAGE" && break
+                sleep 10
+              done
+              test -f "$PACKAGE" ;;
+            Windows)
+              (cd dist && 7z a -tzip "../$PACKAGE" RecordCameras) ;;
+            Linux)
+              tar -C dist -czf "$PACKAGE" RecordCameras ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}
+          compression-level: 0  # already compressed
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.version.outputs.version }}
+          files: packages/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

@@ -1,0 +1,3 @@
+PySide6>=6.6
+imageio-ffmpeg>=0.5     # ffmpeg binary, used to write the rotation into recorded files
+comtypes>=1.2; sys_platform == "win32"   # DirectShow focus / exposure / white balance

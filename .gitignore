@@ -18,6 +18,7 @@ venv/
 # PyInstaller
 dist/
 *.spec
+!packaging/*.spec
 
 # Recordings
 *.mp4

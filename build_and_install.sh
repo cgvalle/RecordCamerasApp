@@ -1,7 +1,10 @@
 #!/bin/zsh
 set -e
 
-PROJECT="${0:A:h}/RecordCameras.xcodeproj"
+ROOT="${0:A:h}"
+PROJECT="$ROOT/RecordCameras.xcodeproj"
+# Build into a fixed folder so we always install this build, not a stale one from DerivedData.
+BUILD_DIR="$ROOT/build"
 XCODEBUILD="/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild"
 APP_NAME="RecordCameras.app"
 DEST="/Applications/$APP_NAME"
@@ -11,13 +14,13 @@ echo "Building $APP_NAME (Release)..."
     -project "$PROJECT" \
     -scheme RecordCameras \
     -configuration Release \
+    -derivedDataPath "$BUILD_DIR" \
     build
 
-SRC=$(find ~/Library/Developer/Xcode/DerivedData/RecordCameras-*/Build/Products/Release \
-    -maxdepth 1 -name "$APP_NAME" | head -1)
+SRC="$BUILD_DIR/Build/Products/Release/$APP_NAME"
 
-if [[ -z "$SRC" ]]; then
-    echo "Error: built app not found in DerivedData"
+if [[ ! -d "$SRC" ]]; then
+    echo "Error: built app not found at $SRC"
     exit 1
 fi
 

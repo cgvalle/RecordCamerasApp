@@ -1,4 +1,5 @@
 import AVFoundation
+import VideoToolbox
 import AppKit
 import Combine
 
@@ -17,6 +18,51 @@ struct CameraDevice: Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
+// MARK: - Capture settings
+
+/// A resolution the camera offers.
+struct VideoMode: Hashable, Identifiable {
+    let width: Int32
+    let height: Int32
+
+    init(_ format: AVCaptureDevice.Format) {
+        let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        width = d.width
+        height = d.height
+    }
+
+    var id: String { "\(width)x\(height)" }
+    var label: String { "\(width) × \(height)" }
+    /// Width / height.
+    var aspect: CGFloat { height > 0 ? CGFloat(width) / CGFloat(height) : 16 / 9 }
+}
+
+/// The settings chosen for one camera. The manager keeps them per camera ID so they
+/// survive deselecting and reselecting the camera.
+struct CameraSettings: Equatable {
+    var mode: VideoMode
+    var fps: Double
+    var codec: AVVideoCodecType
+    var focus: AVCaptureDevice.FocusMode
+    var exposure: AVCaptureDevice.ExposureMode
+    var whiteBalance: AVCaptureDevice.WhiteBalanceMode
+}
+
+private extension AVFrameRateRange {
+    func contains(_ fps: Double) -> Bool {
+        fps >= minFrameRate - 0.01 && fps <= maxFrameRate + 0.01
+    }
+
+    /// Frame duration for `fps`, using the range's own end points when they match so
+    /// the device never rejects it (it throws on durations outside the range).
+    func frameDuration(for fps: Double) -> CMTime {
+        if abs(fps - maxFrameRate) < 0.01 { return minFrameDuration }
+        if abs(fps - minFrameRate) < 0.01 { return maxFrameDuration }
+        let d = CMTime(value: 1000, timescale: CMTimeScale((fps * 1000).rounded()))
+        return CMTimeClampToRange(d, range: CMTimeRange(start: minFrameDuration, end: maxFrameDuration))
+    }
+}
+
 // MARK: - Per-camera recorder
 
 final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
@@ -33,9 +79,23 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
     private(set) var hasAudio = false
     /// Why the camera's microphone is not being recorded, if it has one.
     private(set) var audioNote: String?
+    private var deviceObservations: [NSKeyValueObservation] = []
+
+    /// Direct USB access for controls AVFoundation lacks; nil for non-USB cameras.
+    private let uvc: UVCControl?
+    private let uvcQueue: DispatchQueue
+    /// Manual focus range, when the camera's focus can be set over USB.
+    let manualFocusRange: UVCControl.Range?
+    @Published private(set) var autoFocus = true
+    @Published private(set) var focusPosition = 0
+    /// Manual exposure time range (0.1 ms units), when exposure can be set over USB.
+    let manualExposureRange: UVCControl.Range?
+    @Published private(set) var autoExposure = true
+    @Published private(set) var exposureTime = 0
 
     // Returns a configured recorder, or nil + sets reason on failure.
-    static func make(camera: CameraDevice, rotation: Int, onError: (String) -> Void) -> CameraRecorder? {
+    static func make(camera: CameraDevice, rotation: Int, settings: CameraSettings?,
+                     onError: (String) -> Void) -> CameraRecorder? {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         guard status == .authorized else {
             onError("Camera access not authorized (status: \(status.rawValue)).\nCheck System Settings → Privacy & Security → Camera.")
@@ -54,13 +114,26 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
             return nil
         }
         recorder.setRotation(rotation)
+        if let settings { recorder.apply(settings) }
         return recorder
     }
 
     private init?(camera: CameraDevice) {
         self.camera = camera
         self.sessionQueue = DispatchQueue(label: "cam.\(camera.id)", qos: .userInitiated)
+        self.uvcQueue = DispatchQueue(label: "uvc.\(camera.id)", qos: .userInitiated)
+        self.uvc = UVCControl(uniqueID: camera.id)
+        self.manualFocusRange = uvc?.focusRange
+        self.manualExposureRange = uvc?.exposureRange
         super.init()
+        if manualFocusRange != nil, let uvc {
+            autoFocus = uvc.autoFocus ?? true
+            focusPosition = uvc.focus ?? 0
+        }
+        if manualExposureRange != nil, let uvc {
+            autoExposure = uvc.autoExposure ?? true
+            exposureTime = uvc.exposure ?? 0
+        }
 
         do {
             let input = try AVCaptureDeviceInput(device: camera.device)
@@ -87,7 +160,212 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
         } catch {
             return nil
         }
+        observeDevice()
     }
+
+    /// Refreshes the UI whenever the device's format or modes change, including
+    /// when the session picks a format on start or a new setting is accepted.
+    private func observeDevice() {
+        let device = camera.device
+        let changed: () -> Void = { [weak self] in
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }
+        deviceObservations = [
+            device.observe(\.activeFormat) { _, _ in changed() },
+            device.observe(\.activeVideoMinFrameDuration) { _, _ in changed() },
+            device.observe(\.focusMode) { _, _ in changed() },
+            device.observe(\.exposureMode) { _, _ in changed() },
+            device.observe(\.whiteBalanceMode) { _, _ in changed() },
+        ]
+    }
+
+    // MARK: Settings
+
+    /// The settings the camera is actually using right now.
+    var settings: CameraSettings {
+        let device = camera.device
+        let duration = device.activeVideoMinFrameDuration
+        let fps = duration.isValid && duration.seconds > 0
+            ? 1 / duration.seconds
+            : device.activeFormat.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 30
+        return CameraSettings(mode: VideoMode(device.activeFormat), fps: Self.rounded(fps), codec: codec,
+                              focus: device.focusMode, exposure: device.exposureMode,
+                              whiteBalance: device.whiteBalanceMode)
+    }
+
+    private var codec: AVVideoCodecType {
+        guard let connection = fileOutput.connection(with: .video),
+              let raw = fileOutput.outputSettings(for: connection)[AVVideoCodecKey] as? String
+        else { return .h264 }
+        return AVVideoCodecType(rawValue: raw)
+    }
+
+    /// Resolutions the camera offers, largest first.
+    var modes: [VideoMode] {
+        Set(camera.device.formats.map(VideoMode.init))
+            .sorted { Int($0.width) * Int($0.height) > Int($1.width) * Int($1.height) }
+    }
+
+    /// Frame rates available at `mode`, fastest first.
+    func frameRates(for mode: VideoMode) -> [Double] {
+        let common: [Double] = [5, 10, 15, 20, 24, 25, 30, 48, 50, 60, 90, 120, 240]
+        var rates = Set<Double>()
+        for range in camera.device.formats.filter({ VideoMode($0) == mode })
+                                          .flatMap(\.videoSupportedFrameRateRanges) {
+            rates.insert(Self.rounded(range.minFrameRate))
+            rates.insert(Self.rounded(range.maxFrameRate))
+            rates.formUnion(common.filter { $0 > range.minFrameRate && $0 < range.maxFrameRate })
+        }
+        return rates.sorted(by: >)
+    }
+
+    /// The available rate at `mode` nearest to `fps`.
+    func closestRate(to fps: Double, for mode: VideoMode) -> Double {
+        frameRates(for: mode).min { abs($0 - fps) < abs($1 - fps) } ?? fps
+    }
+
+    /// Codecs this Mac can encode. (macOS has no `availableVideoCodecTypes`, so ask VideoToolbox.)
+    static let codecs: [AVVideoCodecType] = {
+        var list: CFArray?
+        guard VTCopyVideoEncoderList(nil, &list) == noErr,
+              let encoders = list as? [[String: Any]] else { return [.h264] }
+        let types = Set(encoders.compactMap {
+            ($0[kVTVideoEncoderList_CodecType as String] as? NSNumber)?.uint32Value
+        })
+        return [.h264, .hevc, .proRes422LT, .proRes422, .proRes422HQ, .proRes4444].filter {
+            types.contains($0.rawValue.utf8.reduce(0) { $0 << 8 | FourCharCode($1) })
+        }
+    }()
+
+    var focusModes: [AVCaptureDevice.FocusMode] {
+        [.continuousAutoFocus, .autoFocus, .locked].filter(camera.device.isFocusModeSupported)
+    }
+
+    var exposureModes: [AVCaptureDevice.ExposureMode] {
+        [.continuousAutoExposure, .autoExpose, .locked].filter(camera.device.isExposureModeSupported)
+    }
+
+    var whiteBalanceModes: [AVCaptureDevice.WhiteBalanceMode] {
+        [.continuousAutoWhiteBalance, .autoWhiteBalance, .locked].filter(camera.device.isWhiteBalanceModeSupported)
+    }
+
+    /// Applies `s` to the device. Settings the camera doesn't support are skipped,
+    /// and the UI then shows what the camera kept.
+    func apply(_ s: CameraSettings) {
+        sessionQueue.async {
+            let device = self.camera.device
+            defer { DispatchQueue.main.async { self.objectWillChange.send() } }
+
+            // On macOS a fixed preset (e.g. .hd1920x1080) makes the movie output scale every
+            // frame to that size, whatever the device's format. .high records the device's
+            // format as-is. Switch in its own commit so it can't undo the format set below.
+            if self.session.sessionPreset != .high, self.session.canSetSessionPreset(.high) {
+                self.session.beginConfiguration()
+                self.session.sessionPreset = .high
+                self.session.commitConfiguration()
+            }
+
+            do {
+                try device.lockForConfiguration()
+            } catch {
+                DispatchQueue.main.async {
+                    self.errorMessage = "Could not configure '\(self.camera.name)': \(error.localizedDescription)"
+                }
+                return
+            }
+            defer { device.unlockForConfiguration() }
+            self.session.beginConfiguration()
+            defer { self.session.commitConfiguration() }
+
+            // Prefer staying on the current format when it already fits.
+            let match = ([device.activeFormat] + device.formats).lazy
+                .filter { VideoMode($0) == s.mode }
+                .compactMap { f in f.videoSupportedFrameRateRanges.first { $0.contains(s.fps) }.map { (f, $0) } }
+                .first
+            if let (format, range) = match {
+                if device.activeFormat != format { device.activeFormat = format }
+                let duration = range.frameDuration(for: s.fps)
+                device.activeVideoMinFrameDuration = duration
+                device.activeVideoMaxFrameDuration = duration
+            }
+
+            // Only change modes the user changed: some cameras report a mode that doesn't
+            // match their real state, and re-setting it could undo the USB focus controls.
+            if s.focus != device.focusMode, device.isFocusModeSupported(s.focus) { device.focusMode = s.focus }
+            if s.exposure != device.exposureMode, device.isExposureModeSupported(s.exposure) {
+                device.exposureMode = s.exposure
+            }
+            if s.whiteBalance != device.whiteBalanceMode, device.isWhiteBalanceModeSupported(s.whiteBalance) {
+                device.whiteBalanceMode = s.whiteBalance
+            }
+
+            if let connection = self.fileOutput.connection(with: .video),
+               Self.codecs.contains(s.codec), s.codec != self.codec {
+                self.fileOutput.setOutputSettings([AVVideoCodecKey: s.codec], for: connection)
+            }
+        }
+    }
+
+    // MARK: Manual focus (USB)
+
+    /// Turns autofocus on or off. Off keeps the lens where autofocus left it.
+    func setAutoFocus(_ on: Bool) {
+        guard let uvc, manualFocusRange != nil else { return }
+        autoFocus = on
+        uvcQueue.async {
+            uvc.setAutoFocus(on)
+            let actual = (uvc.autoFocus ?? on, uvc.focus)
+            DispatchQueue.main.async {
+                self.autoFocus = actual.0
+                if let focus = actual.1 { self.focusPosition = focus }
+            }
+        }
+    }
+
+    /// Moves the lens to `value`, turning autofocus off.
+    func setFocusPosition(_ value: Int) {
+        guard let uvc, let range = manualFocusRange else { return }
+        let value = min(max(value, range.min), range.max)
+        focusPosition = value
+        autoFocus = false
+        uvcQueue.async {
+            if uvc.autoFocus != false { uvc.setAutoFocus(false) }
+            uvc.setFocus(value)
+        }
+    }
+
+    // MARK: Manual exposure (USB)
+
+    /// Turns auto exposure on or off. Off keeps the exposure time auto exposure last chose.
+    func setAutoExposure(_ on: Bool) {
+        guard let uvc, manualExposureRange != nil else { return }
+        autoExposure = on
+        uvcQueue.async {
+            // Reading first, so turning auto off holds the current value rather than an old one.
+            let current = uvc.exposure
+            uvc.setAutoExposure(on)
+            if !on, let current { uvc.setExposure(current) }
+            let actual = (uvc.autoExposure ?? on, uvc.exposure)
+            DispatchQueue.main.async {
+                self.autoExposure = actual.0
+                if let exposure = actual.1 { self.exposureTime = exposure }
+            }
+        }
+    }
+
+    /// Sets the exposure time in 0.1 ms units, turning auto exposure off.
+    func setExposureTime(_ value: Int) {
+        guard let uvc, let range = manualExposureRange else { return }
+        let value = min(max(value, range.min), range.max)
+        exposureTime = value
+        autoExposure = false
+        uvcQueue.async {
+            if uvc.autoExposure != false { uvc.setAutoExposure(false) }
+            uvc.setExposure(value)
+        }
+    }
+
+    private static func rounded(_ fps: Double) -> Double { (fps * 100).rounded() / 100 }
 
     /// Adds the camera's own microphone. Never falls back to another mic, so each
     /// file only ever contains sound from the device that recorded its video.
@@ -169,6 +447,10 @@ final class CameraManager: ObservableObject {
     @Published var recordingError: String?
     /// Clockwise rotation per camera ID, kept when a camera is deselected and reselected.
     private var rotations: [String: Int] = [:]
+    /// Capture settings per camera ID, kept the same way.
+    private var settings: [String: CameraSettings] = [:]
+    /// Forwards each recorder's changes, since the grid layout depends on their formats.
+    private var recorderChanges: [String: AnyCancellable] = [:]
 
     private var timer: Timer?
     private var startDate: Date?
@@ -206,7 +488,11 @@ final class CameraManager: ObservableObject {
         struct Candidate { let cam: String; let mic: AVCaptureDevice; let score: Int }
 
         let candidates = cameras.flatMap { cam in
-            mics.map { Candidate(cam: cam.uniqueID, mic: $0, score: micScore(camera: cam, mic: $0)) }
+            // For USB cameras, the system knows exactly which audio devices sit on the same USB device.
+            let usbMics = UVCControl.location(uniqueID: cam.uniqueID).map(UVCControl.audioDeviceIDs) ?? []
+            return mics.map {
+                Candidate(cam: cam.uniqueID, mic: $0, score: micScore(camera: cam, mic: $0, usbMics: usbMics))
+            }
         }.filter { $0.score > 0 }
 
         var result: [String: AVCaptureDevice] = [:]
@@ -230,7 +516,10 @@ final class CameraManager: ObservableObject {
     }
 
     /// How strongly a microphone appears to belong to the same device as a camera (0 = unrelated).
-    private static func micScore(camera: AVCaptureDevice, mic: AVCaptureDevice) -> Int {
+    private static func micScore(camera: AVCaptureDevice, mic: AVCaptureDevice, usbMics: Set<String>) -> Int {
+        // Same USB device: certain, even for two identical webcams.
+        if usbMics.contains(mic.uniqueID) { return 100 }
+
         var score = 0
         let camID = camera.uniqueID.lowercased(), micID = mic.uniqueID.lowercased()
 
@@ -241,11 +530,13 @@ final class CameraManager: ObservableObject {
             score += 3
         }
 
-        // USB (UVC) cameras: "0x<8-hex location ID><vendor><product>"; the USB
-        // audio engine ID of the same device often embeds that location ID.
-        if camID.hasPrefix("0x"), camID.count == 18 {
-            let location = String(camID.dropFirst(2).prefix(8))
-            if location != "00000000", micID.contains(location) { score += 3 }
+        // USB (UVC) cameras: the audio engine ID of the same device often embeds its
+        // location ID, zero-padded or not.
+        if let location = UVCControl.location(uniqueID: camera.uniqueID) {
+            let padded = String(format: "%08x", location), plain = String(location, radix: 16)
+            if micID.contains(padded) || micID.contains("0x" + plain) || micID.contains(":" + plain + ":") {
+                score += 3
+            }
         }
 
         // Names: "Logitech BRIO" / "Logitech BRIO", "iPhone Camera" / "iPhone Microphone".
@@ -277,14 +568,31 @@ final class CameraManager: ObservableObject {
         if selectedIDs.contains(camera.id) {
             recorders[camera.id]?.stopPreview()
             recorders[camera.id] = nil
+            recorderChanges[camera.id] = nil
             selectedIDs.remove(camera.id)
         } else {
             if let recorder = CameraRecorder.make(camera: camera, rotation: rotations[camera.id] ?? 0,
+                                                  settings: settings[camera.id],
                                                   onError: { recordingError = $0 }) {
                 recorders[camera.id] = recorder
+                recorderChanges[camera.id] = recorder.objectWillChange.sink { [weak self] in
+                    self?.objectWillChange.send()
+                }
                 selectedIDs.insert(camera.id)
             }
         }
+    }
+
+    /// Changes one camera's capture settings. Not allowed while recording.
+    func updateSettings(_ camera: CameraDevice, _ change: (inout CameraSettings) -> Void) {
+        guard !isRecording, let recorder = recorders[camera.id] else { return }
+        let old = recorder.settings
+        var new = old
+        change(&new)
+        // A new resolution may not offer the current frame rate.
+        if new.mode != old.mode { new.fps = recorder.closestRate(to: new.fps, for: new.mode) }
+        settings[camera.id] = new
+        recorder.apply(new)
     }
 
     /// Rotates a camera's recording 90° clockwise. Not allowed while recording.
@@ -292,6 +600,7 @@ final class CameraManager: ObservableObject {
         guard !isRecording, let recorder = recorders[camera.id] else { return }
         let degrees = (recorder.rotation + 90) % 360
         rotations[camera.id] = degrees
+        objectWillChange.send()  // the grid layout depends on each card's orientation
         recorder.setRotation(degrees)
     }
 

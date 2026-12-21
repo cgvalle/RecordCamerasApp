@@ -11,6 +11,7 @@
 		AA000000000000022 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000012 /* ContentView.swift */; };
 		AA000000000000023 /* CameraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000013 /* CameraManager.swift */; };
 		AA000000000000024 /* CameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000014 /* CameraPreviewView.swift */; };
+		AA000000000000026 /* UVCControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000018 /* UVCControl.swift */; };
 		AA000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000017 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -19,6 +20,7 @@
 		AA000000000000012 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		AA000000000000013 /* CameraManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraManager.swift; sourceTree = "<group>"; };
 		AA000000000000014 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
+		AA000000000000018 /* UVCControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVCControl.swift; sourceTree = "<group>"; };
 		AA000000000000015 /* RecordCameras.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RecordCameras.entitlements; sourceTree = "<group>"; };
 		AA000000000000016 /* RecordCameras.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordCameras.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -58,6 +60,7 @@
 				AA000000000000012 /* ContentView.swift */,
 				AA000000000000013 /* CameraManager.swift */,
 				AA000000000000014 /* CameraPreviewView.swift */,
+				AA000000000000018 /* UVCControl.swift */,
 				AA000000000000015 /* RecordCameras.entitlements */,
 				AA000000000000017 /* Assets.xcassets */,
 			);
@@ -137,6 +140,7 @@
 				AA000000000000022 /* ContentView.swift in Sources */,
 				AA000000000000023 /* CameraManager.swift in Sources */,
 				AA000000000000024 /* CameraPreviewView.swift in Sources */,
+				AA000000000000026 /* UVCControl.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
