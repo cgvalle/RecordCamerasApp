@@ -73,6 +73,8 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
 
     @Published var isRecording = false
     @Published var errorMessage: String?
+    /// Files being turned into .mp4, for all cameras.
+    static private(set) var repackaging = 0
     /// Called on the main queue when a recorded file is complete.
     var onFile: (URL) -> Void = { _ in }
     /// Clockwise rotation in degrees (0, 90, 180, 270), written into the recorded file.
@@ -434,7 +436,13 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
             }
             // After most errors (disk full, unplugged) the file is still playable up to that point.
             let size = (try? outputFileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-            if size > 0 { self.onFile(outputFileURL) }
+            guard size > 0 else { return }
+            let onFile = self.onFile  // the camera may be deselected meanwhile
+            Self.repackaging += 1
+            MP4.repackage(outputFileURL) { url in
+                Self.repackaging -= 1
+                onFile(url)
+            }
         }
     }
 }
@@ -623,7 +631,7 @@ final class CameraManager: ObservableObject {
     // MARK: Recording
 
     /// True until every camera has finished its file.
-    var isWritingFiles: Bool { recorders.values.contains { $0.isRecording } }
+    var isWritingFiles: Bool { CameraRecorder.repackaging > 0 || recorders.values.contains { $0.isRecording } }
 
     /// Starts every selected camera. `session` names the output folder (a server passes its
     /// own, so every computer uses the same name). With `allowEmpty`, starts the session even

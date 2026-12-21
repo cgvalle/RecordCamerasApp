@@ -14,6 +14,7 @@
 		AA000000000000026 /* UVCControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000018 /* UVCControl.swift */; };
 		AA000000000000027 /* NetworkSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000019 /* NetworkSync.swift */; };
 		AA000000000000028 /* FileCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000001A /* FileCopy.swift */; };
+		AA000000000000029 /* MP4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000001B /* MP4.swift */; };
 		AA000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000017 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -25,6 +26,7 @@
 		AA000000000000018 /* UVCControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVCControl.swift; sourceTree = "<group>"; };
 		AA000000000000019 /* NetworkSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSync.swift; sourceTree = "<group>"; };
 		AA00000000000001A /* FileCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileCopy.swift; sourceTree = "<group>"; };
+		AA00000000000001B /* MP4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP4.swift; sourceTree = "<group>"; };
 		AA000000000000015 /* RecordCameras.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RecordCameras.entitlements; sourceTree = "<group>"; };
 		AA000000000000016 /* RecordCameras.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordCameras.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -67,6 +69,7 @@
 				AA000000000000018 /* UVCControl.swift */,
 				AA000000000000019 /* NetworkSync.swift */,
 				AA00000000000001A /* FileCopy.swift */,
+				AA00000000000001B /* MP4.swift */,
 				AA000000000000015 /* RecordCameras.entitlements */,
 				AA000000000000017 /* Assets.xcassets */,
 			);
@@ -149,6 +152,7 @@
 				AA000000000000026 /* UVCControl.swift in Sources */,
 				AA000000000000027 /* NetworkSync.swift in Sources */,
 				AA000000000000028 /* FileCopy.swift in Sources */,
+				AA000000000000029 /* MP4.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

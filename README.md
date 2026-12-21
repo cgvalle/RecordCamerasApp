@@ -41,7 +41,7 @@ With copying on, each client sends its videos when a recording stops. They arriv
 server's session folder, in one folder per computer:
 
     2026-12-21_10-30-00/
-        cam01.mov             the server's own cameras
+        cam01.mp4             the server's own cameras
         LAB-PC-2/cam01.mp4    copied from a client
         LAB-PC-3/cam01.mp4
 
@@ -110,7 +110,7 @@ Copy the whole `dist\RecordCameras` folder to the other PC.
 | UVC requests over IOKit (focus, exposure)     | DirectShow `IAMCameraControl` / `IAMVideoProcAmp` through `comtypes`               |
 | Mic matching by USB location ID               | Mic matching by Windows PnP ContainerId (same physical device), then device name   |
 | Rotation angle on the file output connection  | ffmpeg remux after recording (`-c copy`, display-matrix metadata only)             |
-| `.mov` files                                  | `.mp4` (H.264/HEVC/AV1). Motion JPEG uses `.mov` or `.mkv`                          |
+| `.mp4` (H.264/HEVC), repackaged from `.mov` after recording. ProRes stays `.mov` | `.mp4` (H.264/HEVC/AV1). Motion JPEG uses `.mov` or `.mkv` |
 
 Differences:
 

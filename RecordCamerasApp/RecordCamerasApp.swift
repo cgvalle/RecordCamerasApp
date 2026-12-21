@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if manager.isRecording { manager.stopRecording() }  // a server tells its clients to stop too
-        finishQuitting(deadline: Date().addingTimeInterval(10))
+        finishQuitting(deadline: Date().addingTimeInterval(60))
         return .terminateLater
     }
 
