@@ -111,6 +111,8 @@ class CameraRecorder(QObject):
         self.audio_note: Optional[str] = None
         self.codec = (available_codecs() or [QMediaFormat.VideoCodec.H264])[0]
         self._recording_rotation = 0
+        # Called with the path of each finished file, maybe from a worker thread.
+        self.on_file = lambda path: None
 
         self.qcamera = QCamera(camera.device)
         self.session = QMediaCaptureSession()
@@ -282,15 +284,18 @@ class CameraRecorder(QObject):
         recording = state == QMediaRecorder.RecorderState.RecordingState
         if self.is_recording and state == QMediaRecorder.RecorderState.StoppedState:
             path = self.recorder.actualLocation().toLocalFile()
-            if self._recording_rotation and path and os.path.exists(path):
-                degrees = self._recording_rotation
+            degrees, on_file = self._recording_rotation, self.on_file
+            if path and os.path.exists(path):
+                if degrees:
+                    def work():
+                        err = _write_rotation(path, degrees)
+                        on_file(path)
+                        if err:
+                            self._rotation_error.emit(err)
 
-                def work():
-                    err = _write_rotation(path, degrees)
-                    if err:
-                        self._rotation_error.emit(err)
-
-                threading.Thread(target=work, daemon=True).start()
+                    threading.Thread(target=work, daemon=True).start()
+                else:
+                    on_file(path)
         self.is_recording = recording
         self.changed.emit()
 
@@ -319,6 +324,7 @@ class CameraManager(QObject):
     error = Signal(str)
     recording_started = Signal(str)  # session folder name (used to sync other PCs)
     recording_stopped = Signal()
+    file_ready = Signal(str)  # a recorded file is complete, rotation included
 
     def __init__(self):
         super().__init__()
@@ -381,6 +387,7 @@ class CameraManager(QObject):
                                            self._settings.get(camera.id), self.error.emit)
             if recorder is not None:
                 recorder.changed.connect(self.changed)
+                recorder.on_file = self.file_ready.emit
                 self.recorders[camera.id] = recorder
                 self.selected_ids.add(camera.id)
                 recorder.start_preview()

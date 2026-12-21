@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from .camera_manager import CameraManager, CameraRecorder
+from .file_copy import COPY_PORT
 from .sync import CONTROL_PORT, DISCOVERY_PORT, SyncClient, SyncServer
 from .models import (
     EXPOSURE_LABELS, FOCUS_LABELS, WHITE_BALANCE_LABELS, CameraDevice, available_codecs,
@@ -666,18 +667,22 @@ class MainWindow(QMainWindow):
         manager.tick.connect(self.bottom.update_timer)
         manager.error.connect(self.show_error)
         settings = QSettings("RecordCameras", "RecordCameras")
-        self.apply_network(str(settings.value("sync/mode", "off")), str(settings.value("sync/host", "")))
+        self.apply_network(str(settings.value("sync/mode", "off")), str(settings.value("sync/host", "")),
+                           str(settings.value("sync/copy", "false")) == "true")
         self.refresh()
 
-    def apply_network(self, mode: str, host: str):
+    def apply_network(self, mode: str, host: str, copy_files: bool):
+        pending = []
+        if isinstance(self.sync, SyncClient):
+            pending = self.sync.sender.pending
         if self.sync is not None:
             self.sync.close()
             self.sync.deleteLater()
             self.sync = None
         if mode == "server":
-            self.sync = SyncServer(self.manager)
+            self.sync = SyncServer(self.manager, copy_files)
         elif mode == "client":
-            self.sync = SyncClient(self.manager, host)
+            self.sync = SyncClient(self.manager, host, pending)
         if self.sync is not None:
             self.sync.changed.connect(self.bottom.refresh)
             if isinstance(self.sync, SyncServer) and self.sync.error:
@@ -685,6 +690,7 @@ class MainWindow(QMainWindow):
         settings = QSettings("RecordCameras", "RecordCameras")
         settings.setValue("sync/mode", mode)
         settings.setValue("sync/host", host)
+        settings.setValue("sync/copy", "true" if copy_files else "false")
         self.bottom.refresh()
 
     def open_network(self):
@@ -692,8 +698,10 @@ class MainWindow(QMainWindow):
             return
         settings = QSettings("RecordCameras", "RecordCameras")
         dialog = NetworkDialog(self, str(settings.value("sync/mode", "off")),
-                               str(settings.value("sync/host", "")), self.sync)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+                               str(settings.value("sync/host", "")),
+                               str(settings.value("sync/copy", "false")) == "true", self.sync)
+        before = dialog.result_values()
+        if dialog.exec() == QDialog.DialogCode.Accepted and (dialog.result_values() != before or self.sync_failed()):
             self.apply_network(*dialog.result_values())
 
     def refresh(self):
@@ -711,7 +719,24 @@ class MainWindow(QMainWindow):
             self.manager.output_dir = Path(path)
             self.bottom.refresh()
 
+    def sync_failed(self) -> bool:
+        return isinstance(self.sync, SyncServer) and self.sync.error is not None
+
+    def files_to_copy(self) -> int:
+        if isinstance(self.sync, SyncClient):
+            return len(self.sync.sender.pending)
+        return self.sync.copying if self.sync is not None else 0
+
     def closeEvent(self, event):
+        n = self.files_to_copy()
+        if n:
+            answer = QMessageBox.question(
+                self, "Files Not Copied Yet",
+                f"{n} recording{'s have' if n != 1 else ' has'} not been copied to the server yet. "
+                "The originals stay on the client PCs, but may have to be copied by hand.\n\nQuit anyway?")
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
         self.manager.shutdown()  # a server tells its clients to stop too
         if self.sync is not None:
             self.sync.close()
@@ -721,13 +746,13 @@ class MainWindow(QMainWindow):
 # MARK: - Network sync
 
 class NetworkDialog(QDialog):
-    def __init__(self, parent, mode: str, host: str, sync):
+    def __init__(self, parent, mode: str, host: str, copy_files: bool, sync):
         super().__init__(parent)
         self.setWindowTitle("Sync Recording")
         self.setMinimumWidth(440)
 
-        intro = QLabel("Start and stop recording on several PCs at the same time. Choose cameras "
-                       "and settings on each PC; only start and stop are shared.")
+        intro = QLabel("Start and stop recording on several computers at the same time (Windows, Linux "
+                       "and Mac). Choose cameras and settings on each one.")
         intro.setWordWrap(True)
 
         self.off = QRadioButton("Off: this PC records on its own")
@@ -737,6 +762,16 @@ class NetworkDialog(QDialog):
         for b in (self.off, self.server, self.client):
             group.addButton(b)
         {"server": self.server, "client": self.client}.get(mode, self.off).setChecked(True)
+
+        self.copy = QCheckBox("Copy the clients' recordings to this PC")
+        self.copy.setChecked(copy_files)
+        self.copy.setToolTip("After each recording, every client sends its videos to a folder with its name\n"
+                             "inside this PC's session folder. The clients keep their own copies.")
+        self.copy.setEnabled(self.server.isChecked())
+        self.server.toggled.connect(self.copy.setEnabled)
+        copy_row = QHBoxLayout()
+        copy_row.setContentsMargins(24, 0, 0, 0)
+        copy_row.addWidget(self.copy)
 
         self.host = QLineEdit(host)
         self.host.setPlaceholderText("Find automatically")
@@ -755,7 +790,7 @@ class NetworkDialog(QDialog):
         status.setWordWrap(True)
         status.setVisible(sync is not None)
         firewall = _secondary(_small(QLabel(
-            f"Uses UDP port {DISCOVERY_PORT} (discovery) and TCP port {CONTROL_PORT}. "
+            f"Uses UDP port {DISCOVERY_PORT} and TCP ports {CONTROL_PORT} and {COPY_PORT}. "
             "If Windows asks, allow the app on private networks.")))
         firewall.setWordWrap(True)
 
@@ -766,8 +801,10 @@ class NetworkDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(intro)
         layout.addSpacing(6)
-        for w in (self.off, self.server, self.client):
-            layout.addWidget(w)
+        layout.addWidget(self.off)
+        layout.addWidget(self.server)
+        layout.addLayout(copy_row)
+        layout.addWidget(self.client)
         layout.addLayout(host_row)
         layout.addWidget(host_hint)
         layout.addSpacing(6)
@@ -777,4 +814,4 @@ class NetworkDialog(QDialog):
 
     def result_values(self) -> tuple:
         mode = "server" if self.server.isChecked() else "client" if self.client.isChecked() else "off"
-        return mode, self.host.text().strip()
+        return mode, self.host.text().strip(), self.copy.isChecked()

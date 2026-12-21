@@ -73,6 +73,8 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
 
     @Published var isRecording = false
     @Published var errorMessage: String?
+    /// Called on the main queue when a recorded file is complete.
+    var onFile: (URL) -> Void = { _ in }
     /// Clockwise rotation in degrees (0, 90, 180, 270), written into the recorded file.
     @Published private(set) var rotation = 0
     /// True when the camera's own microphone was added to the session.
@@ -430,6 +432,9 @@ final class CameraRecorder: NSObject, ObservableObject, AVCaptureFileOutputRecor
                 // Code -11849 means "session not running" — surface it clearly
                 self.errorMessage = error.localizedDescription
             }
+            // After most errors (disk full, unplugged) the file is still playable up to that point.
+            let size = (try? outputFileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            if size > 0 { self.onFile(outputFileURL) }
         }
     }
 }
@@ -445,6 +450,11 @@ final class CameraManager: ObservableObject {
     @Published var outputDir: URL = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
     @Published var lastSessionDir: URL?
     @Published var recordingError: String?
+    /// Sent with the session's folder, whose name is shared with the other computers.
+    let recordingStarted = PassthroughSubject<URL, Never>()
+    let recordingStopped = PassthroughSubject<Void, Never>()
+    /// Sent when a recorded file is complete.
+    let fileReady = PassthroughSubject<URL, Never>()
     /// Clockwise rotation per camera ID, kept when a camera is deselected and reselected.
     private var rotations: [String: Int] = [:]
     /// Capture settings per camera ID, kept the same way.
@@ -574,6 +584,7 @@ final class CameraManager: ObservableObject {
             if let recorder = CameraRecorder.make(camera: camera, rotation: rotations[camera.id] ?? 0,
                                                   settings: settings[camera.id],
                                                   onError: { recordingError = $0 }) {
+                recorder.onFile = { [weak self] in self?.fileReady.send($0) }
                 recorders[camera.id] = recorder
                 recorderChanges[camera.id] = recorder.objectWillChange.sink { [weak self] in
                     self?.objectWillChange.send()
@@ -611,22 +622,31 @@ final class CameraManager: ObservableObject {
 
     // MARK: Recording
 
-    func startRecording() {
-        guard !selected.isEmpty else { return }
+    /// True until every camera has finished its file.
+    var isWritingFiles: Bool { recorders.values.contains { $0.isRecording } }
+
+    /// Starts every selected camera. `session` names the output folder (a server passes its
+    /// own, so every computer uses the same name). With `allowEmpty`, starts the session even
+    /// with no cameras selected (a sync server with no cameras of its own).
+    func startRecording(session: String? = nil, allowEmpty: Bool = false) {
+        guard !isRecording, allowEmpty || !selected.isEmpty else { return }
 
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let dir = outputDir.appendingPathComponent(fmt.string(from: Date()))
+        let dir = outputDir.appendingPathComponent(session ?? fmt.string(from: Date()))
 
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        } catch {
-            recordingError = "Cannot create output folder:\n\(error.localizedDescription)"
-            return
+        if !selected.isEmpty {
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            } catch {
+                recordingError = "Cannot create output folder:\n\(error.localizedDescription)"
+                return
+            }
+            lastSessionDir = dir
         }
 
-        lastSessionDir = dir
-
+        var started: [CameraRecorder] = []
         for (i, cam) in selected.enumerated() {
             guard let recorder = recorders[cam.id] else { continue }
 
@@ -636,12 +656,14 @@ final class CameraManager: ObservableObject {
             }
 
             guard recorder.session.isRunning else {
+                started.forEach { $0.stopRecording() }
                 recordingError = "'\(cam.name)' session did not start. Try deselecting and reselecting it."
                 return
             }
 
             let url = dir.appendingPathComponent(String(format: "cam%02d.mov", i + 1))
             recorder.startRecording(to: url)
+            started.append(recorder)
         }
 
         isRecording = true
@@ -650,12 +672,14 @@ final class CameraManager: ObservableObject {
             guard let self, let d = self.startDate else { return }
             self.elapsed = Date().timeIntervalSince(d)
         }
+        recordingStarted.send(dir)
     }
 
     func stopRecording() {
         selected.forEach { recorders[$0.id]?.stopRecording() }
         timer?.invalidate(); timer = nil
         isRecording = false; elapsed = 0
+        recordingStopped.send()
     }
 
     // MARK: Output folder

@@ -16,6 +16,51 @@ Get the app from the [Releases](https://github.com/cgvalle/RecordCamerasApp/rele
 | Windows 10/11 x64 | `RecordCameras-windows-x64.zip` | The Python app. Unzip and run `RecordCameras.exe`. If SmartScreen warns, choose **More info → Run anyway** |
 | Linux x64 (glibc 2.35+, e.g. Ubuntu 22.04) | `RecordCameras-linux-x64.tar.gz` | The Python app, without manual focus, exposure and white balance sliders. H.264 and HEVC need a supported graphics card; otherwise it records Motion JPEG. Unpack and run `RecordCameras/RecordCameras`. |
 
+## Recording on several computers at once
+
+Recording can start and stop at the same moment on several computers. Macs, Windows and
+Linux PCs can be mixed. Each one chooses its own cameras and settings.
+
+1. On the computer that will control the others, click **Sync off** in the bottom bar and
+   choose **Server**. To collect everyone's videos there, also tick
+   **Copy the clients' recordings**.
+2. On each of the others, choose **Client**. Leave the server address empty and the
+   client finds the server on the local network within a second or two. If it doesn't,
+   enter the server's IP address.
+3. Hover over the sync button on the server to see each client: its cameras, whether it
+   is recording, files still to be copied, and any error.
+4. Press **Record** on the server. Every client starts too, and all of them save into a
+   folder with the same `YYYY-MM-DD_HH-MM-SS` name. **Stop** (or closing the server
+   app) stops them all. The server can do this even with no cameras of its own selected.
+
+The mode is remembered between launches.
+
+### Copying to the server
+
+With copying on, each client sends its videos when a recording stops. They arrive in the
+server's session folder, in one folder per computer:
+
+    2026-12-21_10-30-00/
+        cam01.mov             the server's own cameras
+        LAB-PC-2/cam01.mp4    copied from a client
+        LAB-PC-3/cam01.mp4
+
+- Every copy is checked with SHA-256, and clients always keep their originals.
+- Copying pauses while recording and retries if the connection drops. The queue is lost if
+  the client app quits, so the app warns first; those files must then be copied by hand.
+- Only recordings started by the server are copied.
+- Every computer needs a version with this feature. v1.0.0 clients still start and stop, but don't copy.
+
+### Network
+
+It uses UDP port 47820 (discovery) and TCP ports 47821 (control) and 47822 (copying). If
+Windows Firewall or macOS asks, allow the app. On Windows, set the network to Private if it is
+Public. Traffic isn't encrypted, so use a network you trust.
+
+The computers start within a few milliseconds of each other on a LAN. Each camera takes a
+little longer to begin writing, so align clips by a clap or flash if you need
+frame-accurate sync.
+
 ## Building and releasing
 
 The [Build app](.github/workflows/build.yml) workflow builds all three packages and smoke-tests each one. To publish a release, push a commit to `main` whose message is just the version:
@@ -56,30 +101,6 @@ Copy the whole `dist\RecordCameras` folder to the other PC.
   and white balance (auto toggles and manual sliders) when the camera's driver supports them.
 - **Record** (Ctrl+R) writes `camNN.mp4` files into a new `YYYY-MM-DD_HH-MM-SS` folder
   inside the output folder (default: your Videos folder).
-
-### Recording on several PCs at once
-
-Recording can start and stop at the same moment on several PCs. Only start and stop
-are shared: each PC chooses its own cameras and settings.
-
-1. On the PC that will control the others, click **🖧 Sync off** in the bottom bar and
-   choose **Server**.
-2. On each of the other PCs, choose **Client**. Leave the server address empty and the
-   client finds the server on the local network within a second or two. If it doesn't,
-   enter the server's IP address.
-3. Hover over the 🖧 button on the server to see each client: its cameras, whether it
-   is recording, and any error.
-4. Press **Record** on the server. Every client starts too, and all PCs save into a
-   folder with the same `YYYY-MM-DD_HH-MM-SS` name. **Stop** (or closing the server
-   app) stops them all. The server can do this even with no cameras of its own selected.
-
-The mode is remembered between launches. Discovery uses UDP port 47820 and control
-uses TCP port 47821. The first time, Windows Firewall asks whether to allow the app;
-allow it on **private** networks, and set the network to Private if it is Public.
-
-The PCs start within a few milliseconds of each other on a LAN. Each camera takes a
-little longer to begin writing, so align clips by a clap or flash if you need
-frame-accurate sync.
 
 ### How it maps to the macOS version
 

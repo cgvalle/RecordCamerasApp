@@ -12,6 +12,8 @@
 		AA000000000000023 /* CameraManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000013 /* CameraManager.swift */; };
 		AA000000000000024 /* CameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000014 /* CameraPreviewView.swift */; };
 		AA000000000000026 /* UVCControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000018 /* UVCControl.swift */; };
+		AA000000000000027 /* NetworkSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000019 /* NetworkSync.swift */; };
+		AA000000000000028 /* FileCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000001A /* FileCopy.swift */; };
 		AA000000000000025 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA000000000000017 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -21,6 +23,8 @@
 		AA000000000000013 /* CameraManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraManager.swift; sourceTree = "<group>"; };
 		AA000000000000014 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
 		AA000000000000018 /* UVCControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVCControl.swift; sourceTree = "<group>"; };
+		AA000000000000019 /* NetworkSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSync.swift; sourceTree = "<group>"; };
+		AA00000000000001A /* FileCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileCopy.swift; sourceTree = "<group>"; };
 		AA000000000000015 /* RecordCameras.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RecordCameras.entitlements; sourceTree = "<group>"; };
 		AA000000000000016 /* RecordCameras.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RecordCameras.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -61,6 +65,8 @@
 				AA000000000000013 /* CameraManager.swift */,
 				AA000000000000014 /* CameraPreviewView.swift */,
 				AA000000000000018 /* UVCControl.swift */,
+				AA000000000000019 /* NetworkSync.swift */,
+				AA00000000000001A /* FileCopy.swift */,
 				AA000000000000015 /* RecordCameras.entitlements */,
 				AA000000000000017 /* Assets.xcassets */,
 			);
@@ -141,6 +147,8 @@
 				AA000000000000023 /* CameraManager.swift in Sources */,
 				AA000000000000024 /* CameraPreviewView.swift in Sources */,
 				AA000000000000026 /* UVCControl.swift in Sources */,
+				AA000000000000027 /* NetworkSync.swift in Sources */,
+				AA000000000000028 /* FileCopy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -159,6 +167,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "RecordCameras needs camera access to capture video from connected cameras.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "RecordCameras uses the local network to record on several computers at once.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RecordCameras records sound from the microphones built into your cameras.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -187,6 +196,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSCameraUsageDescription = "RecordCameras needs camera access to capture video from connected cameras.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "RecordCameras uses the local network to record on several computers at once.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RecordCameras records sound from the microphones built into your cameras.";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (

@@ -5,20 +5,22 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
 
 def self_test(report_path: str) -> int:
     """Checks what can be checked without a camera: the bundled ffmpeg, saving a rotation, Qt
-    Multimedia, the Windows camera control library and the window. Writes a report; returns 0 if
+    Multimedia, network sync, the Windows camera control library and the window. Writes a report; returns 0 if
     everything passes."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QIcon
     from PySide6.QtMultimedia import QMediaDevices
     from PySide6.QtWidgets import QApplication
 
-    from .camera_manager import _ffmpeg, _write_rotation
+    from . import file_copy, sync
+    from .camera_manager import CameraManager, _ffmpeg, _write_rotation
     from .models import available_codecs, codec_label
     from .ui import MainWindow
 
@@ -72,6 +74,37 @@ def self_test(report_path: str) -> int:
         import comtypes.automation  # noqa: F401
         return f"comtypes {comtypes.__version__}"
 
+    def network():
+        """A server and a client on this computer: connect, then copy a file to the server."""
+        sync.DISCOVERY_PORT, sync.CONTROL_PORT, file_copy.COPY_PORT = 47920, 47921, 47922  # not the real ones
+        with tempfile.TemporaryDirectory() as tmp:
+            here, there = CameraManager(), CameraManager()
+            here.output_dir = Path(tmp, "server")
+            source = Path(tmp, "client", "2026-01-01_10-00-00", "cam01.mp4")
+            source.parent.mkdir(parents=True)
+            source.write_bytes(os.urandom(5_000_000))
+            server = sync.SyncServer(here, copy_files=True)
+            client = sync.SyncClient(there, "127.0.0.1")
+            try:
+                need(server.error is None, server.error)
+                wait(lambda: client._copy_port, "the client did not connect")
+                client._sessions.add(source.parent.name)
+                there.file_ready.emit(str(source))
+                copy = here.output_dir / source.parent.name / file_copy.folder_name(sync.host_name()) / source.name
+                wait(copy.exists, f"the file was not copied: {client.sender.error}")
+                need(copy.read_bytes() == source.read_bytes(), "the copy is different")
+            finally:
+                client.close()
+                server.close()
+        return "connected, file copied"
+
+    def wait(condition, message):
+        deadline = time.monotonic() + 15
+        while not condition():
+            need(time.monotonic() < deadline, message)
+            app.processEvents()
+            time.sleep(0.01)
+
     def window():
         need(not QIcon(str(Path(__file__).with_name("icon.png"))).pixmap(64, 64).isNull(), "app icon not found")
         win = MainWindow()
@@ -84,6 +117,7 @@ def self_test(report_path: str) -> int:
     check("ffmpeg", ffmpeg)
     check("rotation", rotation)
     check("multimedia", multimedia)
+    check("network", network)
     if sys.platform == "win32":
         check("camera control", camera_control)
     check("window", window)

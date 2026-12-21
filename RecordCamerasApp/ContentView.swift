@@ -2,14 +2,15 @@ import SwiftUI
 import AVFoundation
 
 struct ContentView: View {
-    @StateObject private var manager = CameraManager()
+    @ObservedObject var manager: CameraManager
+    let sync: NetworkSync
 
     var body: some View {
         NavigationSplitView {
             SidebarView(manager: manager)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 280)
         } detail: {
-            DetailView(manager: manager)
+            DetailView(manager: manager, sync: sync)
         }
         .alert("Recording Error", isPresented: Binding(
             get: { manager.recordingError != nil },
@@ -121,6 +122,7 @@ struct CameraRow: View {
 
 struct DetailView: View {
     @ObservedObject var manager: CameraManager
+    let sync: NetworkSync
 
     var body: some View {
         VStack(spacing: 0) {
@@ -135,7 +137,7 @@ struct DetailView: View {
 
             Divider()
 
-            BottomBar(manager: manager)
+            BottomBar(manager: manager, sync: sync)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
         }
@@ -514,6 +516,8 @@ private extension AVCaptureDevice.WhiteBalanceMode {
 
 struct BottomBar: View {
     @ObservedObject var manager: CameraManager
+    @ObservedObject var sync: NetworkSync
+    @State private var showSync = false
 
     private var timerText: String {
         let t = Int(manager.elapsed)
@@ -545,6 +549,17 @@ struct BottomBar: View {
                 .buttonStyle(.borderless)
             }
 
+            // Network sync
+            Button { showSync = true } label: {
+                Label(sync.summary, systemImage: "network")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+            .buttonStyle(.borderless)
+            .disabled(manager.isRecording)
+            .help(sync.details)
+            .sheet(isPresented: $showSync) { SyncSettingsView(sync: sync) }
+
             // Elapsed timer
             if manager.isRecording {
                 Text(timerText)
@@ -559,7 +574,7 @@ struct BottomBar: View {
                 if manager.isRecording {
                     manager.stopRecording()
                 } else {
-                    manager.startRecording()
+                    manager.startRecording(allowEmpty: sync.hasClients)
                 }
             } label: {
                 Label(
@@ -571,8 +586,85 @@ struct BottomBar: View {
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
             .tint(manager.isRecording ? .red : .accentColor)
-            .disabled(manager.selectedIDs.isEmpty)
+            .disabled(!manager.isRecording && manager.selectedIDs.isEmpty && !sync.hasClients)
             .keyboardShortcut("r", modifiers: .command)
+        }
+    }
+}
+
+// MARK: - Network sync
+
+struct SyncSettingsView: View {
+    @ObservedObject var sync: NetworkSync
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: NetworkSync.Mode
+    @State private var host: String
+    @State private var copyFiles: Bool
+
+    init(sync: NetworkSync) {
+        self.sync = sync
+        _mode = State(initialValue: sync.mode)
+        _host = State(initialValue: sync.host)
+        _copyFiles = State(initialValue: sync.copyFiles)
+    }
+
+    private var hasChanges: Bool {
+        mode != sync.mode || host != sync.host || copyFiles != sync.copyFiles || sync.failed
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Picker("This Mac", selection: $mode) {
+                        Text("Off: records on its own").tag(NetworkSync.Mode.off)
+                        Text("Server: its Record button controls every client").tag(NetworkSync.Mode.server)
+                        Text("Client: records when the server does").tag(NetworkSync.Mode.client)
+                    }
+                    .pickerStyle(.radioGroup)
+                    if mode == .server {
+                        Toggle("Copy the clients' recordings to this Mac", isOn: $copyFiles)
+                    }
+                    if mode == .client {
+                        TextField("Server address", text: $host, prompt: Text("Find automatically"))
+                    }
+                } header: {
+                    Text("Start and stop recording on several computers at the same time (Mac, Windows and Linux). Choose cameras and settings on each one.")
+                        .font(.callout)
+                        .fontWeight(.regular)
+                } footer: {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                if sync.mode != .off {
+                    Section("Status") { Text(sync.details).textSelection(.enabled) }
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("OK") {
+                    if hasChanges { sync.apply(mode: mode, host: host, copyFiles: copyFiles) }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var hint: String {
+        let ports = "Uses UDP port \(SyncProtocol.discoveryPort) and TCP ports \(SyncProtocol.controlPort) and \(SyncProtocol.copyPort). If macOS asks, allow access to the local network."
+        switch mode {
+        case .off: return ""
+        case .server: return "When copying, each client sends its videos after every recording to a folder with its name inside this Mac's session folder, and keeps its own copies.\n" + ports
+        case .client: return "Leave the address empty to find the server on the local network. Enter its IP address if it isn't found.\n" + ports
         }
     }
 }
