@@ -1,0 +1,35 @@
+# macOS / Windows
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# PyInstaller
+dist/
+*.spec
+
+# Recordings
+*.mp4
+*.mov
+*.mkv
+*.avi
+
+# Logs and local secrets
+*.log
+.env
+
+# Editors and local tool settings
+.vscode/
+.idea/
+.claude/settings.local.json
