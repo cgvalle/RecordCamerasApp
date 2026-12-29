@@ -1,5 +1,5 @@
 @echo off
-rem Builds a standalone RecordCameras.exe (in dist\RecordCameras\) with PyInstaller.
+rem Builds a standalone RecordCameras.exe (a single file, in dist\) with PyInstaller.
 setlocal
 cd /d "%~dp0"
 
@@ -13,7 +13,7 @@ python -m pip install -r packaging\requirements.txt || goto :error
 pyinstaller --noconfirm --clean packaging\RecordCameras.spec || goto :error
 
 echo.
-echo Done. Run dist\RecordCameras\RecordCameras.exe
+echo Done. Run dist\RecordCameras.exe
 exit /b 0
 
 :error

@@ -13,7 +13,7 @@ Get the app from the [Releases](https://github.com/cgvalle/RecordCamerasApp/rele
 | Platform | File | Notes |
 |---|---|---|
 | macOS 14+ (Apple Silicon and Intel) | `RecordCameras-macos-universal.dmg` | The Swift app. Drag it to Applications. It isn't notarized, so before the first launch run `xattr -dr com.apple.quarantine /Applications/RecordCameras.app` |
-| Windows 10/11 x64 | `RecordCameras-windows-x64.zip` | The Python app. Unzip and run `RecordCameras.exe`. If SmartScreen warns, choose **More info → Run anyway** |
+| Windows 10/11 x64 | `RecordCameras-windows-x64.exe` | The Python app, in a single file. Download and run it; it takes a few seconds to open. If SmartScreen warns, choose **More info → Run anyway** |
 | Linux x64 (glibc 2.35+, e.g. Ubuntu 22.04) | `RecordCameras-linux-x64.tar.gz` | The Python app, without manual focus, exposure and white balance sliders. H.264 and HEVC need a supported graphics card; otherwise it records Motion JPEG. Unpack and run `RecordCameras/RecordCameras`. |
 
 ## Recording on several computers at once
@@ -89,8 +89,8 @@ py -3 -m venv .venv
 
 ### Build a standalone .exe
 
-Run `build_windows.bat`. The app ends up in `dist\RecordCameras\RecordCameras.exe`.
-Copy the whole `dist\RecordCameras` folder to the other PC.
+Run `build_windows.bat`. The app ends up in `dist\RecordCameras.exe`.
+That single file is all you need to copy to the other PC.
 
 ### Usage
 

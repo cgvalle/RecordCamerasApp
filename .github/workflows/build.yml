@@ -65,7 +65,7 @@ jobs:
             package: RecordCameras-macos-universal.dmg
           - name: Windows x64
             os: windows-latest
-            package: RecordCameras-windows-x64.zip
+            package: RecordCameras-windows-x64.exe
           - name: Linux x64
             os: ubuntu-22.04  # oldest supported glibc, so the build runs on more distributions
             package: RecordCameras-linux-x64.tar.gz
@@ -142,7 +142,7 @@ jobs:
         timeout-minutes: 5
         run: |
           app=dist/RecordCameras/RecordCameras
-          if [ "$RUNNER_OS" = Windows ]; then app=$app.exe; fi
+          if [ "$RUNNER_OS" = Windows ]; then app=dist/RecordCameras.exe; fi
           status=0
           "$app" --self-test self-test.txt || status=$?
           cat self-test.txt || echo "The app wrote no report."
@@ -162,7 +162,7 @@ jobs:
               done
               test -f "$PACKAGE" ;;
             Windows)
-              (cd dist && 7z a -tzip "../$PACKAGE" RecordCameras) ;;
+              cp dist/RecordCameras.exe "$PACKAGE" ;;
             Linux)
               tar -C dist -czf "$PACKAGE" RecordCameras ;;
           esac
